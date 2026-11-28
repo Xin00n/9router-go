@@ -2493,6 +2493,18 @@ export const api = {
       `/api/oauth/authcode/authorize?${q.toString()}`
     )
   },
+  autoclawAuthorize: (redirectUri?: string) => {
+    const q = new URLSearchParams()
+    if (redirectUri) q.set('redirect_uri', redirectUri)
+    return request<{ url: string; authUrl: string; state: string; redirectUri: string; deviceId: string }>(
+      `/api/oauth/autoclaw/authorize?${q.toString()}`
+    )
+  },
+  autoclawExchange: (payload: { code: string; state?: string; redirectUri?: string; deviceId?: string; name?: string }) =>
+    request<{ status: string; connectionId: string; error?: string }>('/api/oauth/autoclaw/exchange', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
   authcodeExchange: (payload: { provider: string; code: string; redirectUri?: string; state?: string; name?: string }) =>
     request<{ status: string; connectionId: string; error?: string }>('/api/oauth/authcode/exchange', {
       method: 'POST',
