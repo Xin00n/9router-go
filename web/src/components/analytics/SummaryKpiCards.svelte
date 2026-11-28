@@ -26,33 +26,33 @@
   }
 </script>
 
-<div class="grid min-w-0 grid-cols-2 gap-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-6 sm:gap-4">
-  <div class="bg-surface border border-border-subtle rounded-[14px] shadow-[var(--shadow-soft)] flex min-w-0 flex-col gap-1 px-4 py-3">
-    <span class="text-text-muted text-sm uppercase font-semibold">Total Requests</span>
-    <span class="truncate text-2xl font-bold text-text-main" title={fmtTokens(stats.totalRequests)}>{fmtTokens(stats.totalRequests)}</span>
+<div class="grid min-w-0 grid-cols-2 gap-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-6 sm:gap-3">
+  <div class="bg-surface border border-border-subtle rounded-[14px] shadow-[var(--shadow-soft)] flex min-w-0 flex-col gap-1 px-3 py-2.5 sm:px-4 sm:py-3">
+    <span class="text-text-muted text-xs uppercase font-semibold">Total Requests</span>
+    <span class="truncate text-lg sm:text-xl xl:text-2xl font-bold tracking-tight text-text-main" title={fmtTokens(stats.totalRequests)}>{fmtTokens(stats.totalRequests)}</span>
   </div>
-  <div class="bg-surface border border-border-subtle rounded-[14px] shadow-[var(--shadow-soft)] flex min-w-0 flex-col gap-1 px-4 py-3">
-    <span class="text-text-muted text-sm uppercase font-semibold">Success Rate</span>
-    <span class="truncate text-2xl font-bold {rateColor(stats.successRate)}" title={fmtSuccessRate(stats.successRate)}>
+  <div class="bg-surface border border-border-subtle rounded-[14px] shadow-[var(--shadow-soft)] flex min-w-0 flex-col gap-1 px-3 py-2.5 sm:px-4 sm:py-3">
+    <span class="text-text-muted text-xs uppercase font-semibold">Success Rate</span>
+    <span class="truncate text-lg sm:text-xl xl:text-2xl font-bold tracking-tight {rateColor(stats.successRate)}" title={fmtSuccessRate(stats.successRate)}>
       {fmtSuccessRate(stats.successRate)}
     </span>
     <span class="text-[10px] text-text-muted truncate">{fmtSuccessSubtext(stats)}</span>
   </div>
-  <div class="bg-surface border border-border-subtle rounded-[14px] shadow-[var(--shadow-soft)] flex min-w-0 flex-col gap-1 px-4 py-3">
-    <span class="text-text-muted text-sm uppercase font-semibold">Total Input Tokens</span>
-    <span class="truncate text-2xl font-bold text-primary" title={fmtTokens(stats.totalPromptTokens)}>{fmtTokens(stats.totalPromptTokens)}</span>
+  <div class="bg-surface border border-border-subtle rounded-[14px] shadow-[var(--shadow-soft)] flex min-w-0 flex-col gap-1 px-3 py-2.5 sm:px-4 sm:py-3">
+    <span class="text-text-muted text-xs uppercase font-semibold">Total Input Tokens</span>
+    <span class="truncate text-lg sm:text-xl xl:text-2xl font-bold tracking-tight text-primary" title={fmtTokens(stats.totalPromptTokens)}>{fmtTokens(stats.totalPromptTokens)}</span>
   </div>
-  <div class="bg-surface border border-border-subtle rounded-[14px] shadow-[var(--shadow-soft)] flex min-w-0 flex-col gap-1 px-4 py-3">
-    <span class="text-text-muted text-sm uppercase font-semibold">Cached Tokens</span>
-    <span class="truncate text-2xl font-bold text-info" title={fmtTokens(stats.totalCachedTokens)}>{fmtTokens(stats.totalCachedTokens)}</span>
+  <div class="bg-surface border border-border-subtle rounded-[14px] shadow-[var(--shadow-soft)] flex min-w-0 flex-col gap-1 px-3 py-2.5 sm:px-4 sm:py-3">
+    <span class="text-text-muted text-xs uppercase font-semibold">Cached Tokens</span>
+    <span class="truncate text-lg sm:text-xl xl:text-2xl font-bold tracking-tight text-info" title={fmtTokens(stats.totalCachedTokens)}>{fmtTokens(stats.totalCachedTokens)}</span>
   </div>
-  <div class="bg-surface border border-border-subtle rounded-[14px] shadow-[var(--shadow-soft)] flex min-w-0 flex-col gap-1 px-4 py-3">
-    <span class="text-text-muted text-sm uppercase font-semibold">Output Tokens</span>
-    <span class="truncate text-2xl font-bold text-success" title={fmtTokens(stats.totalCompletionTokens)}>{fmtTokens(stats.totalCompletionTokens)}</span>
+  <div class="bg-surface border border-border-subtle rounded-[14px] shadow-[var(--shadow-soft)] flex min-w-0 flex-col gap-1 px-3 py-2.5 sm:px-4 sm:py-3">
+    <span class="text-text-muted text-xs uppercase font-semibold">Output Tokens</span>
+    <span class="truncate text-lg sm:text-xl xl:text-2xl font-bold tracking-tight text-success" title={fmtTokens(stats.totalCompletionTokens)}>{fmtTokens(stats.totalCompletionTokens)}</span>
   </div>
-  <div class="bg-surface border border-border-subtle rounded-[14px] shadow-[var(--shadow-soft)] flex min-w-0 flex-col gap-1 px-4 py-3">
-    <span class="text-text-muted text-sm uppercase font-semibold">Est. Cost</span>
-    <span class="truncate text-2xl font-bold text-warning">~{costIn(stats.totalCost ?? 0)}</span>
+  <div class="bg-surface border border-border-subtle rounded-[14px] shadow-[var(--shadow-soft)] flex min-w-0 flex-col gap-1 px-3 py-2.5 sm:px-4 sm:py-3">
+    <span class="text-text-muted text-xs uppercase font-semibold">Est. Cost</span>
+    <span class="truncate text-lg sm:text-xl xl:text-2xl font-bold tracking-tight text-warning">~{costIn(stats.totalCost ?? 0)}</span>
     <span class="text-[10px] text-text-muted truncate">Estimated, not actual</span>
   </div>
 </div>

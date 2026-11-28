@@ -61,8 +61,8 @@ func ClassifyUpstreamNetworkError(err error) (int, string, string) {
 	return http.StatusBadGateway, "UPSTREAM_UNREACHABLE", err.Error()
 }
 
-// validateProbeTimeout mirrors upstream's AbortSignal.timeout(8000) on probes.
-const validateProbeTimeout = 8 * time.Second
+// validateProbeTimeout sets the timeout for probe and catalog discovery requests.
+const validateProbeTimeout = 60 * time.Second
 
 // probeClientKey carries the *http.Client a probe should use (e.g. the
 // connection's proxy-bound client during a dashboard connection test).

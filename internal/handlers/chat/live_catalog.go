@@ -37,7 +37,7 @@ import (
 const (
 	liveCatalogTTL       = 5 * time.Minute
 	liveCatalogNegTTL    = 60 * time.Second
-	liveCatalogFastHTTP  = 10 * time.Second
+	liveCatalogFastHTTP  = 45 * time.Second
 	kiroCatalogHTTP      = 30 * time.Second
 	kiroRuntimeSDKVer    = "1.0.0"
 	kiroAgentOS          = "windows"
