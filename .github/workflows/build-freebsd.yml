@@ -1,0 +1,41 @@
+name: Build FreeBSD Binary
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24'
+          check-latest: true
+
+      - name: Build Web SPA
+        run: |
+          cd web
+          bun install
+          bun run build
+
+      - name: Build FreeBSD Binary
+        run: |
+          go get github.com/godbus/dbus/v5@v5.2.4
+          CGO_ENABLED=0 GOOS=freebsd GOARCH=amd64 go build -ldflags="-s -w -X 9router/proxy/internal/updater.CurrentVersion=1.9.17" -o 9router-go-freebsd ./cmd/9router-go/
+          file 9router-go-freebsd
+          ls -lh 9router-go-freebsd
+
+      - name: Upload Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: 9router-go-freebsd
+          path: 9router-go-freebsd
+          retention-days: 5
