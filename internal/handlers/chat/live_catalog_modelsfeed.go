@@ -115,12 +115,19 @@ func parseModelsFeedLiveModels(body []byte) []LiveModel {
 		Data   []map[string]any `json:"data"`
 		Models []map[string]any `json:"models"`
 	}
-	if json.Unmarshal(body, &payload) != nil {
-		return nil
-	}
-	entries := payload.Data
-	if len(entries) == 0 {
-		entries = payload.Models
+	var entries []map[string]any
+	if err := json.Unmarshal(body, &payload); err == nil && (len(payload.Data) > 0 || len(payload.Models) > 0) {
+		entries = payload.Data
+		if len(entries) == 0 {
+			entries = payload.Models
+		}
+	} else {
+		var rawList []map[string]any
+		if errList := json.Unmarshal(body, &rawList); errList == nil {
+			entries = rawList
+		} else {
+			return nil
+		}
 	}
 
 	seen := make(map[string]bool, len(entries))

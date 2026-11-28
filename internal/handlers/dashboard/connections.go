@@ -1733,13 +1733,21 @@ func (h *DashboardHandler) writeConnectionModels(w http.ResponseWriter, r *http.
 		Data   []any `json:"data"`
 		Models []any `json:"models"`
 	}
-	if err := json.Unmarshal(body, &parsed); err != nil {
-		handlerutil.WriteJSONError(w, http.StatusBadGateway, "invalid models response")
-		return
-	}
-	models := parsed.Data
-	if models == nil {
-		models = parsed.Models
+	var models []any
+	if err := json.Unmarshal(body, &parsed); err == nil && (parsed.Data != nil || parsed.Models != nil) {
+		models = parsed.Data
+		if models == nil {
+			models = parsed.Models
+		}
+	} else {
+		var rawList []any
+		if errList := json.Unmarshal(body, &rawList); errList == nil {
+			models = rawList
+		} else {
+			log.Warn("dashboard", "models unmarshal failed", "conn", conn.ID, "status", status, "error", err, "body_len", len(body))
+			handlerutil.WriteJSONError(w, http.StatusBadGateway, "invalid models response: "+err.Error())
+			return
+		}
 	}
 	if models == nil {
 		models = []any{}

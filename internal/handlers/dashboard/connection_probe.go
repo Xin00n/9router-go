@@ -158,7 +158,7 @@ var connectionProbeDo = func(ctx context.Context, client *http.Client, method, r
 		return 0, nil, err
 	}
 	defer resp.Body.Close()
-	out, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	out, err := io.ReadAll(io.LimitReader(resp.Body, 32<<20))
 	return resp.StatusCode, out, err
 }
 
