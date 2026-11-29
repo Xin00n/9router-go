@@ -15,7 +15,7 @@ import (
 // DefaultMaxBodySize caps request bodies for the JSON APIs (chat, embeddings,
 // dashboard CRUD). Media uploads are far larger than any JSON payload, so they
 // carry their own ceiling instead — see MediaMaxBodySize (#125).
-const DefaultMaxBodySize = 10 * 1024 * 1024 // 10MB
+const DefaultMaxBodySize = 50 * 1024 * 1024 // 50MB
 
 // MediaMaxBodySize caps multipart uploads. Video generation accepts clips of
 // 15-50MB and /audio/transcriptions accepts 30-60 minute recordings that can
