@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
+	"runtime/debug"
 	"strconv"
 	"time"
 
@@ -164,6 +166,11 @@ func ProvideServer(p ServerParams) *http.Server {
 
 			fmt.Fprintf(os.Stdout, "\n  🚀 9router-go Proxy (%s) on %s\n\n", updater.CurrentVersion, addr)
 			log.Printf("Server is ready to handle requests at %s", addr)
+			go func() {
+				time.Sleep(2 * time.Second)
+				runtime.GC()
+				debug.FreeOSMemory()
+			}()
 			return nil
 		},
 		OnStop: func(ctx context.Context) error {

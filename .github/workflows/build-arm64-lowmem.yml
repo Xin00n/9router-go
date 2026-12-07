@@ -1,0 +1,47 @@
+name: Build Low-Memory ARM64
+
+on:
+  push:
+    branches:
+      - opt-lowmem-v1.9.17
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.2
+
+      - name: Build Web SPA
+        run: |
+          cd web
+          bun install --frozen-lockfile
+          bun run build
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.27.4"
+          cache: true
+
+      - name: Build linux/arm64 binary
+        env:
+          CGO_ENABLED: "0"
+          GOOS: linux
+          GOARCH: arm64
+        run: |
+          VERSION="$(cat VERSION)"
+          go build -trimpath -ldflags="-s -w -X 9router/proxy/internal/updater.CurrentVersion=${VERSION}" -o 9router-go-linux-arm64 ./cmd/9router-go/
+          ls -lh 9router-go-linux-arm64
+
+      - name: Upload binary artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: 9router-go-linux-arm64
+          path: 9router-go-linux-arm64
+          retention-days: 7

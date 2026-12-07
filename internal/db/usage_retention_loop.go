@@ -3,6 +3,7 @@ package db
 import (
 	"context"
 	"log"
+	"runtime/debug"
 	"sync"
 	"time"
 )
@@ -107,7 +108,9 @@ func runRetentionPass(ctx context.Context, repo *Repo, defaultRetention time.Dur
 				log.Printf("[RETENTION] PRAGMA optimize failed: %v", err)
 			}
 		}
+		_, _ = repo.RawDB().ExecContext(passCtx, `PRAGMA shrink_memory`)
 	}
+	debug.FreeOSMemory()
 }
 
 // pruneRequestDetailRows runs the diagnostics prune and reports whether it

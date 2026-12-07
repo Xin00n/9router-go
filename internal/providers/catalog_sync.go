@@ -10,6 +10,8 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"time"
@@ -286,6 +288,10 @@ func LoadCatalogFromFile(filePath string) error {
 	syncState.ModelCount = len(cat.Models)
 	syncStateMu.Unlock()
 
+	data = nil
+	runtime.GC()
+	debug.FreeOSMemory()
+
 	return nil
 }
 
@@ -451,12 +457,17 @@ func SyncModelCatalog(ctx context.Context, client *http.Client, filePath string)
 	}
 
 	log.Info("catalog_sync", "catalog synchronized successfully", "models", len(modelsMap), "providers", len(providersMap))
+	runtime.GC()
+	debug.FreeOSMemory()
 	return nil
 }
 
 // StartBackgroundCatalogSync runs initial sync and 24h timer loop.
 func StartBackgroundCatalogSync(ctx context.Context, client *http.Client, filePath string) {
 	_ = LoadCatalogFromFile(filePath)
+	if strings.EqualFold(os.Getenv("MODEL_CATALOG_SYNC"), "off") {
+		return
+	}
 
 	go func() {
 		// Wait 30s after boot for first sync
