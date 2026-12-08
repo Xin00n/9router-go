@@ -239,7 +239,7 @@ func CurrentEngine() Engine {
 // per-connection page cache into a process-wide one: SQLite applies cache_size
 // to each connection separately, so the memory ceiling is this times
 // sqliteCacheSizeKB.
-const sqliteMaxOpenConns = 2
+const sqliteMaxOpenConns = 4
 
 // sqliteCacheSizeKB caps SQLite's page cache per connection, in kibibytes
 // (a negative cache_size). The process-wide ceiling is this times
@@ -268,7 +268,7 @@ const sqliteMaxOpenConns = 2
 // 8 MB per connection rather than SQLite's 2 MB default is deliberate headroom
 // for the window fold, which is the one read that benefits measurably from a
 // warm cache. It is still an eighth of what 64 MB per connection cost.
-const sqliteCacheSizeKB = -1000
+const sqliteCacheSizeKB = -4000
 
 // sqliteDSN appends the per-connection PRAGMAs to path as driver query
 // parameters so modernc.org/sqlite applies them to every connection it opens.
@@ -285,8 +285,8 @@ func sqliteDSN(path string) string {
 	pragmas := []string{
 		"busy_timeout(5000)",
 		"synchronous(NORMAL)",
-		"temp_store(FILE)",
-		"mmap_size(0)",
+		"temp_store(MEMORY)",
+		"mmap_size(16000000)",
 		"cache_size(" + strconv.Itoa(sqliteCacheSizeKB) + ")",
 		"foreign_keys(ON)",
 	}
