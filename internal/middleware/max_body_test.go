@@ -165,7 +165,7 @@ func TestHumanBytes(t *testing.T) {
 		in   int64
 		want string
 	}{
-		{in: DefaultMaxBodySize, want: "10MB"},
+		{in: DefaultMaxBodySize, want: "50MB"},
 		{in: MediaMaxBodySize, want: "128MB"},
 		{in: 1024, want: "1KB"},
 		{in: 1500, want: "1500 bytes"},
