@@ -1,0 +1,49 @@
+name: Benchmark Compare
+
+on:
+  workflow_dispatch:
+    inputs:
+      base_ref:
+        description: "Baseline git ref to compare against"
+        required: true
+        default: "1f90df36"
+
+permissions:
+  contents: read
+
+jobs:
+  bench:
+    name: Hot-path Benchmark (Before vs After)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.27.4"
+          cache: true
+
+      - name: Stub embedded web assets
+        run: |
+          mkdir -p web/dist
+          printf '<!doctype html><title>stub</title>' > web/dist/index.html
+
+      - name: Run benchmarks on optimized HEAD
+        run: |
+          go test -run=^$ -bench=BenchmarkHotPath_ -benchmem -count=5 ./internal/handlers/chat | tee /tmp/new.txt
+
+      - name: Run benchmarks on baseline ${{ inputs.base_ref }}
+        run: |
+          cp internal/handlers/chat/hotpath_bench_test.go /tmp/hotpath_bench_test.go
+          git checkout "${{ inputs.base_ref }}" -- internal/ go.mod go.sum
+          cp /tmp/hotpath_bench_test.go internal/handlers/chat/hotpath_bench_test.go
+          mkdir -p web/dist
+          printf '<!doctype html><title>stub</title>' > web/dist/index.html
+          go test -run=^$ -bench=BenchmarkHotPath_ -benchmem -count=5 ./internal/handlers/chat | tee /tmp/old.txt
+
+      - name: Compare with benchstat
+        run: |
+          go run golang.org/x/perf/cmd/benchstat@latest /tmp/old.txt /tmp/new.txt
