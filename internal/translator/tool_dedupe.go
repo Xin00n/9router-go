@@ -1,10 +1,14 @@
 package translator
 
 import (
+	"bytes"
+	"encoding/json/jsontext"
 	json "encoding/json/v2"
 	"regexp"
 	"strings"
 )
+
+var dedupeToolsNeedle = []byte(`"tools"`)
 
 // thinkingOverrideSuffix matches the 9router thinking override a client may
 // append to a model id ("deepseek-v4-flash(max)"). It is stripped before a
@@ -37,23 +41,40 @@ func IsDeepSeekModel(model string) bool {
 // returned untouched for any other model, and when nothing was dropped the
 // caller's own bytes are returned, so the hot path does not re-marshal.
 func DedupeToolsDeepSeek(body []byte, model string) []byte {
-	if !IsDeepSeekModel(model) || !strings.Contains(string(body), `"tools"`) {
+	if !IsDeepSeekModel(model) || !bytes.Contains(body, dedupeToolsNeedle) {
 		return body
 	}
-	var req map[string]any
-	if err := json.Unmarshal(body, &req); err != nil {
+	var req map[string]jsontext.Value
+	if err := json.Unmarshal(body, &req); err != nil || req == nil {
 		return body
 	}
-	tools, ok := req["tools"].([]any)
+	rawTools, ok := req["tools"]
 	if !ok {
+		return body
+	}
+	var tools []any
+	if err := json.Unmarshal(rawTools, &tools); err != nil {
 		return body
 	}
 	kept, droppedNames := dedupeToolList(tools)
 	if len(droppedNames) == 0 {
 		return body
 	}
-	req["tools"] = kept
-	CleanStrippedToolReferences(req["messages"], droppedNames)
+	encodedTools, err := json.Marshal(kept, json.Deterministic(true))
+	if err != nil {
+		return body
+	}
+	req["tools"] = encodedTools
+	if rawMsgs, ok := req["messages"]; ok {
+		var msgs any
+		if err := json.Unmarshal(rawMsgs, &msgs); err == nil {
+			if CleanStrippedToolReferences(msgs, droppedNames) > 0 {
+				if encodedMsgs, err := json.Marshal(msgs, json.Deterministic(true)); err == nil {
+					req["messages"] = encodedMsgs
+				}
+			}
+		}
+	}
 	// Deterministic marshaling keeps the serialized request prefix stable
 	// across turns, which DeepSeek's prefix prompt cache requires;
 	// json/v2 randomizes map member order by default.

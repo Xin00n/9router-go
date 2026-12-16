@@ -1,9 +1,11 @@
 package chat
 
 import (
+	"context"
+	"encoding/json/jsontext"
+
 	json "9router/proxy/internal/fastjson"
 	"9router/proxy/internal/thinking"
-	"context"
 )
 
 // ApplyCodexFastMode enforces the 5-level precedence hierarchy for Codex Fast Mode,
@@ -14,7 +16,7 @@ func ApplyCodexFastMode(ctx context.Context, body []byte, provider string, accou
 		return body, false
 	}
 
-	var payload map[string]any
+	var payload map[string]jsontext.Value
 	if err := json.Unmarshal(body, &payload); err != nil || payload == nil {
 		return body, false
 	}
@@ -22,20 +24,29 @@ func ApplyCodexFastMode(ctx context.Context, body []byte, provider string, accou
 	modified := false
 
 	// Model suffix tier override (takes precedence over request body tier) and canonical model cleaning
-	if m, ok := payload["model"].(string); ok {
-		clean, intent := thinking.ParseSuffix(m)
-		if clean != m {
-			payload["model"] = clean
-			modified = true
-		}
-		if intent != nil && intent.Tier != "" {
-			payload["service_tier"] = intent.Tier
-			modified = true
+	if rawModel, ok := payload["model"]; ok {
+		var m string
+		if err := json.Unmarshal(rawModel, &m); err == nil {
+			clean, intent := thinking.ParseSuffix(m)
+			if clean != m {
+				if encoded, err := json.Marshal(clean); err == nil {
+					payload["model"] = encoded
+					modified = true
+				}
+			}
+			if intent != nil && intent.Tier != "" {
+				if encoded, err := json.Marshal(intent.Tier); err == nil {
+					payload["service_tier"] = encoded
+					modified = true
+				}
+			}
 		}
 	}
 	if intent := thinking.SuffixIntentFromContext(ctx); intent != nil && intent.Tier != "" {
-		payload["service_tier"] = intent.Tier
-		modified = true
+		if encoded, err := json.Marshal(intent.Tier); err == nil {
+			payload["service_tier"] = encoded
+			modified = true
+		}
 	}
 
 	if modified {
@@ -49,9 +60,10 @@ func ApplyCodexFastMode(ctx context.Context, body []byte, provider string, accou
 	// For codex provider, continue with levels 1-5
 	if provider == "codex" {
 		// Level 1: Explicit service_tier presence
-		if stVal, hasServiceTier := payload["service_tier"]; hasServiceTier {
-			if stStr, ok := stVal.(string); ok && stStr == "fast" {
-				payload["service_tier"] = "priority"
+		if stRaw, hasServiceTier := payload["service_tier"]; hasServiceTier {
+			var stStr string
+			if err := json.Unmarshal(stRaw, &stStr); err == nil && stStr == "fast" {
+				payload["service_tier"] = jsontext.Value(`"priority"`)
 				out, err := json.Marshal(payload)
 				if err != nil {
 					return body, false
@@ -59,8 +71,7 @@ func ApplyCodexFastMode(ctx context.Context, body []byte, provider string, accou
 				return out, true
 			}
 			if modified {
-				out, err := json.Marshal(payload)
-				if err == nil {
+				if out, err := json.Marshal(payload); err == nil {
 					return out, true
 				}
 			}
@@ -70,8 +81,7 @@ func ApplyCodexFastMode(ctx context.Context, body []byte, provider string, accou
 		// Level 2: Speed present, whatever its value, blocks the account default.
 		if _, hasSpeed := payload["speed"]; hasSpeed {
 			if modified {
-				out, err := json.Marshal(payload)
-				if err == nil {
+				if out, err := json.Marshal(payload); err == nil {
 					return out, true
 				}
 			}
@@ -80,7 +90,7 @@ func ApplyCodexFastMode(ctx context.Context, body []byte, provider string, accou
 
 		// Level 3: Intent absent -> check per-account preference (strict boolean true)
 		if accountFastOpt != nil && *accountFastOpt {
-			payload["service_tier"] = "priority"
+			payload["service_tier"] = jsontext.Value(`"priority"`)
 			out, err := json.Marshal(payload)
 			if err != nil {
 				return body, false
@@ -90,8 +100,7 @@ func ApplyCodexFastMode(ctx context.Context, body []byte, provider string, accou
 	}
 
 	if modified {
-		out, err := json.Marshal(payload)
-		if err == nil {
+		if out, err := json.Marshal(payload); err == nil {
 			return out, true
 		}
 	}

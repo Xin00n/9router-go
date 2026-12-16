@@ -188,44 +188,82 @@ func modelHasCapability(modelEntry string, cap string) bool {
 func DetectRequiredCapabilities(body []byte) map[string]bool {
 	required := make(map[string]bool)
 
-	var m map[string]any
-	if err := json.Unmarshal(body, &m); err != nil {
+	// Decode only top-level arrays of raw JSON items so older conversation turns
+	// never allocate map[string]any trees before trailingRawUserItems skips them.
+	var req struct {
+		Messages []jsontext.Value `json:"messages"`
+		Input    []jsontext.Value `json:"input"`
+		Contents []jsontext.Value `json:"contents"`
+		Request  *struct {
+			Contents []jsontext.Value `json:"contents"`
+		} `json:"request"`
+		Tools []struct {
+			Type                 string         `json:"type"`
+			Function             jsontext.Value `json:"function"`
+			FunctionDeclarations jsontext.Value `json:"functionDeclarations"`
+		} `json:"tools"`
+	}
+	if err := json.Unmarshal(body, &req); err != nil {
 		return required
 	}
 
 	// OpenAI / Claude / Hermes / Ollama.
-	for _, msg := range trailingUserItems(m["messages"]) {
+	for _, msg := range trailingRawUserItems(req.Messages) {
 		scanMessage(msg, required)
 	}
 	// Responses API.
-	for _, item := range trailingUserItems(m["input"]) {
+	for _, item := range trailingRawUserItems(req.Input) {
 		scanContentBlocks(itemContent(item), required)
 	}
 	// Gemini / Antigravity.
-	contents, _ := m["contents"].([]any)
-	if len(contents) == 0 {
-		if req, ok := m["request"].(map[string]any); ok {
-			contents, _ = req["contents"].([]any)
-		}
+	contents := req.Contents
+	if len(contents) == 0 && req.Request != nil {
+		contents = req.Request.Contents
 	}
-	for _, c := range trailingUserItems(contents) {
+	for _, c := range trailingRawUserItems(contents) {
 		scanContentBlocks(itemParts(c), required)
 	}
 
-	if tools, ok := m["tools"].([]any); ok {
-		for _, t := range tools {
-			tm, ok := t.(map[string]any)
-			if !ok {
-				continue
-			}
-			if tm["type"] == "function" || tm["function"] != nil || tm["functionDeclarations"] != nil {
-				required["tools"] = true
-				break
-			}
+	for _, t := range req.Tools {
+		if t.Type == "function" || isNonNullJSON(t.Function) || isNonNullJSON(t.FunctionDeclarations) {
+			required["tools"] = true
+			break
 		}
 	}
 
 	return required
+}
+
+func isNonNullJSON(v jsontext.Value) bool {
+	return len(v) > 0 && string(v) != "null"
+}
+
+func trailingRawUserItems(items []jsontext.Value) []any {
+	if len(items) == 0 {
+		return nil
+	}
+	i := len(items) - 1
+	for i >= 0 {
+		var head struct {
+			Role string `json:"role"`
+		}
+		if err := json.Unmarshal(items[i], &head); err == nil && isAssistantRole(head.Role) {
+			break
+		}
+		i--
+	}
+	tail := items[i+1:]
+	if len(tail) == 0 {
+		return nil
+	}
+	out := make([]any, 0, len(tail))
+	for _, raw := range tail {
+		var v any
+		if err := json.Unmarshal(raw, &v); err == nil {
+			out = append(out, v)
+		}
+	}
+	return out
 }
 
 // isAssistantRole reports whether a message is a model turn, which ends the
@@ -1287,18 +1325,16 @@ func (h *ChatHandler) handleComboFallbackWithVisited(ctx context.Context, cw *co
 					}
 				}
 
-				var upstreamBody map[string]any
 				upstreamBodyJSON := adapterTrimmedBody(body, entry, adapterModels)
-
-				if err := json.Unmarshal(upstreamBodyJSON, &upstreamBody); err != nil {
-					handlerutil.WriteJSONError(cw, http.StatusBadRequest, "failed to parse request body")
-					return
-				}
-				upstreamBody["model"] = h.wireModelForNode(modelInfo.Provider, modelInfo.Model)
-				repairToolCallIDsInMap(upstreamBody)
-				candidateCtx = h.applyJailbreak(candidateCtx, upstreamBody, comboName, jailbreakLegIDs(modelInfo.Provider, modelInfo.Model)...)
-				upstreamJSON, err := json.Marshal(upstreamBody, json.Deterministic(true))
-				if err != nil {
+				var errStatus int
+				var prepErr error
+				var upstreamJSON []byte
+				candidateCtx, upstreamJSON, errStatus, prepErr = h.prepareUpstreamJSON(candidateCtx, upstreamBodyJSON, comboName, modelInfo.Provider, modelInfo.Model)
+				if prepErr != nil {
+					if errStatus == http.StatusBadRequest {
+						handlerutil.WriteJSONError(cw, http.StatusBadRequest, prepErr.Error())
+						return
+					}
 					break
 				}
 

@@ -949,18 +949,17 @@ const (
 // and strips foreign/unsupported keys (such as "reasoning", "thinking", "thought") that cause
 // upstream schema validation errors (e.g. "Unrecognized request argument supplied: messages[2].reasoning.").
 func InjectReasoningContent(body []byte, provider string) []byte {
-	var reqMap map[string]any
-	if err := json.Unmarshal(body, &reqMap); err != nil {
+	// Fast pre-check: avoid decoding the full message history into map[string]any
+	// when the provider/model does not need reasoning_content injection.
+	var head struct {
+		Model    string           `json:"model"`
+		Messages []jsontext.Value `json:"messages"`
+	}
+	if err := json.Unmarshal(body, &head); err != nil || len(head.Messages) == 0 {
 		return body
 	}
 
-	msgs, ok := reqMap["messages"].([]any)
-	if !ok || len(msgs) == 0 {
-		return body
-	}
-
-	modelStr, _ := reqMap["model"].(string)
-	modelLower := strings.ToLower(modelStr)
+	modelLower := strings.ToLower(head.Model)
 
 	scope := reasoningInjectNone
 	// Provider rule wins over model rules (upstream reasoningContentInjector.js: providerRule || modelRule, PR #5290)
@@ -974,6 +973,16 @@ func InjectReasoningContent(body []byte, provider string) []byte {
 	}
 
 	if scope == reasoningInjectNone {
+		return body
+	}
+
+	var reqMap map[string]any
+	if err := json.Unmarshal(body, &reqMap); err != nil {
+		return body
+	}
+
+	msgs, ok := reqMap["messages"].([]any)
+	if !ok || len(msgs) == 0 {
 		return body
 	}
 

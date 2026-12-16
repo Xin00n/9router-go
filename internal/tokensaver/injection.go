@@ -1,6 +1,7 @@
 package tokensaver
 
 import (
+	"encoding/json/jsontext"
 	json "encoding/json/v2"
 	"regexp"
 )
@@ -34,29 +35,30 @@ type InjectionResult struct {
 // (Responses), and text[] (Claude-style) uniformly. Returns empty result when
 // the body isn't a parseable messages-style JSON.
 func DetectInjection(body []byte) InjectionResult {
-	var m map[string]any
-	if err := json.Unmarshal(body, &m); err != nil {
+	var req struct {
+		Messages []jsontext.Value `json:"messages"`
+		Input    []jsontext.Value `json:"input"`
+	}
+	if err := json.Unmarshal(body, &req); err != nil {
 		return InjectionResult{}
 	}
 
-	var items []any
-	switch v := m["messages"].(type) {
-	case []any:
-		items = v
-	case nil:
-		if in, ok := m["input"].([]any); ok {
-			items = in
-		}
+	items := req.Messages
+	if len(items) == 0 {
+		items = req.Input
 	}
 
 	var out InjectionResult
-	for i, item := range items {
-		msg, ok := item.(map[string]any)
-		if !ok {
-			continue
+	for i, raw := range items {
+		var head struct {
+			Role string `json:"role"`
 		}
 		// Skip assistant messages — injection lives in user content.
-		if role, _ := msg["role"].(string); role == "assistant" {
+		if err := json.Unmarshal(raw, &head); err == nil && head.Role == "assistant" {
+			continue
+		}
+		var msg map[string]any
+		if err := json.Unmarshal(raw, &msg); err != nil || msg == nil {
 			continue
 		}
 		for _, text := range extractTexts(msg) {

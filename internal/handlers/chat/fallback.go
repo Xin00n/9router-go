@@ -16,6 +16,7 @@ import (
 	"9router/proxy/internal/usagetracker"
 	"bytes"
 	"context"
+	"encoding/json/jsontext"
 	json "encoding/json/v2"
 	"errors"
 	"fmt"
@@ -910,7 +911,7 @@ func (h *ChatHandler) tryForwardWithConnection(f forwardRequestParams) error {
 
 	// Sanitize tool schemas for all OpenAI-compatible providers (opencode, gemini-openai, etc.)
 	// Fixes misplaced `required` inside `properties` and missing `items` for arrays.
-	if sanitized, err := translator.SanitizeOpenAITools(pipedBody); err == nil && sanitized != nil && string(sanitized) != string(pipedBody) {
+	if sanitized, err := translator.SanitizeOpenAITools(pipedBody); err == nil && sanitized != nil && !bytes.Equal(sanitized, pipedBody) {
 		log.Debug("fallback", "sanitized tools", "provider", provider, "model", model, "conn", connectionID[:min(8, len(connectionID))], "beforeBytes", len(pipedBody), "afterBytes", len(sanitized))
 		pipedBody = sanitized
 	} else if err != nil {
@@ -2328,22 +2329,38 @@ func isModelScopedError(statusCode int, errorText string, model string, bodies .
 	return false
 }
 
+var (
+	outboundToolsNeedle       = []byte(`"tools"`)
+	outboundToolsEscapeNeedle = []byte(`\u`)
+)
+
 func sanitizeOutboundToolSchemas(body []byte, provider string) []byte {
-	var bodyMap map[string]any
-	if err := json.Unmarshal(body, &bodyMap); err != nil {
+	if !bytes.Contains(body, outboundToolsNeedle) && !bytes.Contains(body, outboundToolsEscapeNeedle) {
 		return body
 	}
-	tools, ok := bodyMap["tools"].([]any)
-	if !ok || len(tools) == 0 {
+	var bodyMap map[string]jsontext.Value
+	if err := json.Unmarshal(body, &bodyMap); err != nil || bodyMap == nil {
+		return body
+	}
+	rawTools, ok := bodyMap["tools"]
+	if !ok {
+		return body
+	}
+	var tools []any
+	if err := json.Unmarshal(rawTools, &tools); err != nil || len(tools) == 0 {
 		return body
 	}
 	normalized, removed := translator.NormalizeToolSchemasForProvider(provider, tools)
 	if removed == 0 {
 		return body
 	}
-	bodyMap["tools"] = normalized
+	encodedTools, err := json.Marshal(normalized, json.Deterministic(true))
+	if err != nil {
+		return body
+	}
+	bodyMap["tools"] = encodedTools
 	log.Debug("tool_schema", "stripped invalid patterns", "provider", provider, "removed", removed)
-	if newBody, err := json.Marshal(bodyMap); err == nil {
+	if newBody, err := json.Marshal(bodyMap, json.Deterministic(true)); err == nil {
 		return newBody
 	}
 	return body

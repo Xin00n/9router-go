@@ -1,6 +1,7 @@
 package chat
 
 import (
+	"bytes"
 	"strings"
 
 	json "9router/proxy/internal/fastjson"
@@ -54,9 +55,40 @@ var legacyMediaBlockTypes = map[string]bool{
 	"input_file":  true,
 }
 
+var legacyMediaNeedles = [][]byte{
+	[]byte(`\u`),
+	[]byte(`data:image/`),
+	[]byte(`data:audio/`),
+	[]byte(`data:application/pdf`),
+	[]byte(`"image`),
+	[]byte(`"input_image"`),
+	[]byte(`"audio`),
+	[]byte(`"input_audio"`),
+	[]byte(`"video`),
+	[]byte(`"input_video"`),
+	[]byte(`"file`),
+	[]byte(`"document"`),
+	[]byte(`"input_file"`),
+	[]byte(`"attachments"`),
+	[]byte(`"experimental_attachments"`),
+	[]byte(`"inlineData"`),
+}
+
+func mayContainLegacyMedia(body []byte) bool {
+	for _, needle := range legacyMediaNeedles {
+		if bytes.Contains(body, needle) {
+			return true
+		}
+	}
+	return false
+}
+
 // maybeStripLegacyMediaBytes is maybeStripLegacyMedia for a raw body. The
 // input is returned untouched unless a strip actually changed something.
 func maybeStripLegacyMediaBytes(body []byte, candidates []string) []byte {
+	if !mayContainLegacyMedia(body) {
+		return body
+	}
 	var req map[string]any
 	if err := json.Unmarshal(body, &req); err != nil {
 		return body

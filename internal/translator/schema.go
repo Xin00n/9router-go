@@ -1,6 +1,7 @@
 package translator
 
 import (
+	"bytes"
 	"encoding/json/jsontext"
 	json "encoding/json/v2"
 	"strconv"
@@ -414,12 +415,17 @@ func CleanParametersSchema(raw jsontext.Value) jsontext.Value {
 	if err != nil {
 		return raw // fallback
 	}
-	if string(cleaned) != string(raw) {
+	if !bytes.Equal(cleaned, raw) {
 		// Detailed debug for schema cleaning - helps diagnose Gemini 400s
 		log.Debug("translator", "cleaned schema", "before", string(raw[:min(500, len(raw))]), "after", string(cleaned[:min(500, len(cleaned))]))
 	}
 	return cleaned
 }
+
+var (
+	sanitizeToolsNeedle       = []byte(`"tools"`)
+	sanitizeToolsEscapeNeedle = []byte(`\u`)
+)
 
 // SanitizeOpenAITools rewrites every tool's parameters schema through
 // CleanParametersSchema in an OpenAI-format request body. Used for OpenAI-compat
@@ -427,42 +433,57 @@ func CleanParametersSchema(raw jsontext.Value) jsontext.Value {
 // generateContent path (one unsupported keyword rejects the whole request).
 // Returns the body unchanged when there are no tools or nothing to clean.
 func SanitizeOpenAITools(body []byte) ([]byte, error) {
-	var m map[string]any
+	if !bytes.Contains(body, sanitizeToolsNeedle) && !bytes.Contains(body, sanitizeToolsEscapeNeedle) {
+		return body, nil
+	}
+	var m map[string]jsontext.Value
 	if err := json.Unmarshal(body, &m); err != nil {
 		return nil, err
 	}
-	tools, ok := m["tools"].([]any)
-	if !ok || len(tools) == 0 {
+	rawTools, ok := m["tools"]
+	if !ok {
+		return body, nil
+	}
+	var tools []map[string]jsontext.Value
+	if err := json.Unmarshal(rawTools, &tools); err != nil || len(tools) == 0 {
 		return body, nil
 	}
 	changed := false
-	for _, t := range tools {
-		tm, ok := t.(map[string]any)
+	for i, tm := range tools {
+		if tm == nil {
+			continue
+		}
+		rawFn, ok := tm["function"]
 		if !ok {
 			continue
 		}
-		fn, ok := tm["function"].(map[string]any)
+		var fn map[string]jsontext.Value
+		if err := json.Unmarshal(rawFn, &fn); err != nil || fn == nil {
+			continue
+		}
+		rawParams, ok := fn["parameters"]
 		if !ok {
 			continue
 		}
-		params, ok := fn["parameters"]
-		if !ok {
+		cleaned := CleanParametersSchema(rawParams)
+		if bytes.Equal(cleaned, rawParams) {
 			continue
 		}
-		raw, err := json.Marshal(params, json.Deterministic(true))
+		fn["parameters"] = cleaned
+		encodedFn, err := json.Marshal(fn, json.Deterministic(true))
 		if err != nil {
 			continue
 		}
-		cleaned := CleanParametersSchema(raw)
-		var cleanedOut any
-		if err := json.Unmarshal(cleaned, &cleanedOut); err != nil {
-			continue
-		}
-		fn["parameters"] = cleanedOut
+		tools[i]["function"] = encodedFn
 		changed = true
 	}
 	if !changed {
 		return body, nil
 	}
+	encodedTools, err := json.Marshal(tools, json.Deterministic(true))
+	if err != nil {
+		return body, nil
+	}
+	m["tools"] = encodedTools
 	return json.Marshal(m, json.Deterministic(true))
 }

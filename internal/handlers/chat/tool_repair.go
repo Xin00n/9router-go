@@ -1,19 +1,33 @@
 package chat
 
 import (
-	json "9router/proxy/internal/fastjson"
+	"bytes"
+	"encoding/json/jsontext"
 	"fmt"
+
+	json "9router/proxy/internal/fastjson"
+)
+
+var (
+	toolRepairNeedle       = []byte(`"tool"`)
+	toolRepairEscapeNeedle = []byte(`\u`)
 )
 
 // repairToolCallIDsInMap ensures every role: "tool" message has a valid tool_call_id (PR #4090).
 // Strict upstreams (NVIDIA, OpenAI, Antigravity) reject requests with HTTP 400 when tool_call_id is missing.
-func repairToolCallIDsInMap(body map[string]any) {
+// It reports whether any field was modified.
+func repairToolCallIDsInMap(body map[string]any) bool {
 	msgs, ok := body["messages"].([]any)
 	if !ok || len(msgs) == 0 {
-		return
+		return false
 	}
+	return repairToolCallIDsInMessages(msgs)
+}
+
+func repairToolCallIDsInMessages(msgs []any) bool {
 	var pendingToolCallIDs []string
 	toolSeq := 0
+	changed := false
 	for i, m := range msgs {
 		msgMap, ok := m.(map[string]any)
 		if !ok {
@@ -28,6 +42,7 @@ func repairToolCallIDsInMap(body map[string]any) {
 						if id == "" {
 							id = fmt.Sprintf("call_%d_%d", toolSeq, k)
 							tcMap["id"] = id
+							changed = true
 						}
 						pendingToolCallIDs = append(pendingToolCallIDs, id)
 					}
@@ -50,22 +65,41 @@ func repairToolCallIDsInMap(body map[string]any) {
 				} else {
 					msgMap["tool_call_id"] = fmt.Sprintf("call_tool_%d", i)
 				}
+				changed = true
 			}
 		}
 	}
+	return changed
 }
 
 // repairToolCallIDsInJSON repairs missing tool_call_id directly on raw JSON body if it contains messages.
+// Returns the input slice untouched when no repair is needed.
 func repairToolCallIDsInJSON(body []byte) []byte {
-	var m map[string]any
-	if err := json.Unmarshal(body, &m); err != nil {
+	if !bytes.Contains(body, toolRepairNeedle) && !bytes.Contains(body, toolRepairEscapeNeedle) {
 		return body
 	}
-	if _, ok := m["messages"]; ok {
-		repairToolCallIDsInMap(m)
-		if out, err := json.Marshal(m); err == nil {
-			return out
-		}
+	var m map[string]jsontext.Value
+	if err := json.Unmarshal(body, &m); err != nil || m == nil {
+		return body
+	}
+	rawMsgs, ok := m["messages"]
+	if !ok {
+		return body
+	}
+	var msgs []any
+	if err := json.Unmarshal(rawMsgs, &msgs); err != nil || len(msgs) == 0 {
+		return body
+	}
+	if !repairToolCallIDsInMessages(msgs) {
+		return body
+	}
+	encodedMsgs, err := json.Marshal(msgs)
+	if err != nil {
+		return body
+	}
+	m["messages"] = encodedMsgs
+	if out, err := json.Marshal(m); err == nil {
+		return out
 	}
 	return body
 }

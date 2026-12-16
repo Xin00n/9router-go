@@ -16,6 +16,7 @@ import (
 	"9router/proxy/internal/updater"
 	"bytes"
 	"context"
+	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 	"io"
@@ -47,9 +48,29 @@ func (c *cacheCaptureWriter) Write(b []byte) (int, error) {
 	return c.ResponseWriter.Write(b)
 }
 
+// readRequestBody reads r.Body, pre-sizing the buffer when ContentLength is
+// known to avoid repeated doubling reallocations on multi-megabyte payloads.
+func readRequestBody(r *http.Request) ([]byte, error) {
+	if r.ContentLength > 0 {
+		limit := int64(middleware.DefaultMaxBodySize)
+		if ctxLimit, ok := middleware.BodyLimitFromContext(r.Context()); ok && ctxLimit > 0 {
+			limit = ctxLimit
+		}
+		if r.ContentLength <= limit {
+			var buf bytes.Buffer
+			buf.Grow(int(r.ContentLength) + bytes.MinRead)
+			if _, err := buf.ReadFrom(r.Body); err != nil {
+				return nil, err
+			}
+			return buf.Bytes(), nil
+		}
+	}
+	return io.ReadAll(r.Body)
+}
+
 // HandleChatCompletions handles POST /v1/chat/completions (OpenAI format requests).
 func (h *ChatHandler) HandleChatCompletions(w http.ResponseWriter, r *http.Request) {
-	body, err := io.ReadAll(r.Body)
+	body, err := readRequestBody(r)
 	if err != nil {
 		middleware.WriteBodyReadError(w, r, err)
 		return
@@ -297,23 +318,63 @@ func (h *ChatHandler) applyCapacityAdapter(comboModels []string, required map[st
 	return augmented, adapterStrategy, augmented[:len(augmented)-len(comboModels)]
 }
 
+// prepareUpstreamJSON rewrites the request body's model field and applies
+// tool-call ID repair and jailbreak injection when needed. When neither tool
+// repair nor jailbreak applies, it decodes only top-level keys via
+// jsontext.Value so message histories never allocate map[string]any trees.
+func (h *ChatHandler) prepareUpstreamJSON(ctx context.Context, body []byte, requestedModel, provider, model string) (context.Context, []byte, int, error) {
+	wireModel := h.wireModelForNode(provider, model)
+	needsToolRepair := bytes.Contains(body, toolRepairNeedle) || bytes.Contains(body, toolRepairEscapeNeedle)
+	legIDs := jailbreakLegIDs(provider, model)
+	hasJailbreak := requestedModel == "" || h.resolveJailbreak(ctx, append([]string{requestedModel}, legIDs...)...) != nil
+	if !needsToolRepair && !hasJailbreak {
+		var m map[string]jsontext.Value
+		if err := json.Unmarshal(body, &m); err != nil || m == nil {
+			return ctx, nil, http.StatusBadRequest, fmt.Errorf("failed to parse request body")
+		}
+		encodedModel, err := json.Marshal(wireModel)
+		if err != nil {
+			return ctx, nil, http.StatusInternalServerError, fmt.Errorf("failed to marshal upstream request")
+		}
+		m["model"] = encodedModel
+		out, err := json.Marshal(m)
+		if err != nil {
+			return ctx, nil, http.StatusInternalServerError, fmt.Errorf("failed to marshal upstream request")
+		}
+		return ctx, out, 0, nil
+	}
+
+	var upstreamBody map[string]any
+	if err := json.Unmarshal(body, &upstreamBody); err != nil {
+		return ctx, nil, http.StatusBadRequest, fmt.Errorf("failed to parse request body")
+	}
+	if requestedModel == "" {
+		requestedModel, _ = upstreamBody["model"].(string)
+	}
+	upstreamBody["model"] = wireModel
+	repairToolCallIDsInMap(upstreamBody)
+	ctx = h.applyJailbreak(ctx, upstreamBody, requestedModel, legIDs...)
+	upstreamJSON, err := json.Marshal(upstreamBody)
+	if err != nil {
+		return ctx, nil, http.StatusInternalServerError, fmt.Errorf("failed to marshal upstream request")
+	}
+	return ctx, upstreamJSON, 0, nil
+}
+
 // handleSingleModel resolves a single ModelInfo and forwards the request upstream.
 func (h *ChatHandler) handleSingleModel(ctx context.Context, w http.ResponseWriter, body []byte, modelInfo *ModelInfo, isStream bool, translateResponse bool) {
 	cw := newCommittedResponseWriter(w)
-	var upstreamBody map[string]any
-	if err := json.Unmarshal(body, &upstreamBody); err != nil {
-		handlerutil.WriteJSONError(cw, http.StatusBadRequest, "failed to parse request body")
-		return
+	var reqHead struct {
+		Model string `json:"model"`
 	}
-	// The client's model id is the jailbreak key; rewrite the body to the
-	// resolved upstream model first, then inject against the original id.
-	requestedModel, _ := upstreamBody["model"].(string)
-	upstreamBody["model"] = h.wireModelForNode(modelInfo.Provider, modelInfo.Model)
-	repairToolCallIDsInMap(upstreamBody)
-	ctx = h.applyJailbreak(ctx, upstreamBody, requestedModel, jailbreakLegIDs(modelInfo.Provider, modelInfo.Model)...)
-	upstreamJSON, err := json.Marshal(upstreamBody)
+	_ = json.Unmarshal(body, &reqHead)
+	ctx, upstreamJSON, errStatus, err := h.prepareUpstreamJSON(ctx, body, reqHead.Model, modelInfo.Provider, modelInfo.Model)
 	if err != nil {
-		handlerutil.WriteJSONError(w, http.StatusInternalServerError, "failed to marshal upstream request")
+		if errStatus == http.StatusBadRequest {
+			handlerutil.WriteJSONError(cw, errStatus, err.Error())
+		} else {
+			handlerutil.WriteJSONError(w, errStatus, err.Error())
+		}
 		return
 	}
 
@@ -346,7 +407,7 @@ func (h *ChatHandler) handleSingleModel(ctx context.Context, w http.ResponseWrit
 
 // HandleMessages handles POST /v1/messages (Claude format requests).
 func (h *ChatHandler) HandleMessages(w http.ResponseWriter, r *http.Request) {
-	body, err := io.ReadAll(r.Body)
+	body, err := readRequestBody(r)
 	if err != nil {
 		log.Error("chat", "read body failed", "error", err)
 		middleware.WriteBodyReadError(w, r, err)
